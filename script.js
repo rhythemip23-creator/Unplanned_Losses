@@ -200,6 +200,13 @@ function renderKPI(){
 function renderMonthly(){
   const card = document.getElementById('row-donut-monthly');
   const isDaily = TREND_VIEW==='daily';
+
+  // If the selected date range sits entirely within a single month, a
+  // trend-over-time chart has nothing meaningful to show — hide it.
+  const dsVal = document.getElementById('f-date-start').value;
+  const deVal = document.getElementById('f-date-end').value;
+  const singleMonth = dsVal && deVal && dsVal.slice(0,7) === deVal.slice(0,7);
+  if(singleMonth){ card.style.display='none'; return; }
   card.style.display='';
 
   const isDT = METRIC==='downtime';
