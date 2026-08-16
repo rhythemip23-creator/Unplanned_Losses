@@ -55,8 +55,13 @@
   </div>
 
   <div id="filterbar">
-    <label>Filter:</label>
-    <select id="f-month"><option value="">All Months</option></select>
+    <label>Date Range:</label>
+    <div class="daterange-group">
+      <input type="date" id="f-date-start">
+      <span class="date-sep">→</span>
+      <input type="date" id="f-date-end">
+    </div>
+    <div class="fbar-divider"></div>
     <select id="f-op"><option value="">All Operations</option></select>
     <select id="f-eq"><option value="">All Equipment</option></select>
     <select id="f-lc"><option value="">All Loss Categories</option></select>
@@ -67,7 +72,7 @@
       <button class="tbtn" id="btn-ev" onclick="setMetric('events')"># No. of Losses</button>
     </div>
   </div>
-  <div id="metric-hint-bar">Showing: <strong id="metric-hint">Equipment Downtime (minutes)</strong></div>
+  <div id="metric-hint-bar">Showing: <strong id="metric-hint">Equipment Downtime (minutes)</strong><span id="range-summary"></span></div>
 
   <div id="main">
     <!-- KPIs -->
