@@ -107,35 +107,57 @@ function fillSelect(id, values, curVal){
   });
 }
 
+// ISO 'YYYY-MM-DD' strings compare correctly with plain string operators,
+// so date-range filtering doesn't need Date object parsing on every row.
 function applyFilters(){
-  const m  = document.getElementById('f-month').value;
+  const ds = document.getElementById('f-date-start').value;
+  const de = document.getElementById('f-date-end').value;
   const op = document.getElementById('f-op').value;
   const eq = document.getElementById('f-eq').value;
   const lc = document.getElementById('f-lc').value;
 
-  ROWS = CURRENT_DATA.filter(r =>
-    (!m  || r['Month']         === m)  &&
-    (!op || r['Operation']     === op) &&
-    (!eq || r['Equipment']     === eq) &&
-    (!lc || r['Loss Category'] === lc)
-  );
+  ROWS = CURRENT_DATA.filter(r => {
+    const rd = r['Date'];
+    if(ds && rd < ds) return false;
+    if(de && rd > de) return false;
+    return (!op || r['Operation']     === op) &&
+           (!eq || r['Equipment']     === eq) &&
+           (!lc || r['Loss Category'] === lc);
+  });
+  updateRangeSummary(ds, de);
   renderAll();
 }
 
-function initFilters(rows){
-  fillSelect('f-month', uniq(rows,'Month'));
-  fillSelect('f-op',    uniq(rows,'Operation'));
-  fillSelect('f-eq',    uniq(rows,'Equipment'));
-  fillSelect('f-lc',    uniq(rows,'Loss Category'));
+function updateRangeSummary(ds, de){
+  const el = document.getElementById('range-summary');
+  if(!el) return;
+  if(!ds && !de){ el.textContent = ''; return; }
+  const fmtD = s => { if(!s) return ''; const d = new Date(s+'T00:00:00'); return isNaN(d) ? s : d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}); };
+  el.textContent = `  ·  ${fmtD(ds)} – ${fmtD(de)}  ·  ${ROWS.length.toLocaleString()} events`;
+}
 
-  // Reset values
-  ['f-month','f-op','f-eq','f-lc'].forEach(id => document.getElementById(id).value = '');
+function initFilters(rows){
+  fillSelect('f-op', uniq(rows,'Operation'));
+  fillSelect('f-eq', uniq(rows,'Equipment'));
+  fillSelect('f-lc', uniq(rows,'Loss Category'));
+
+  const dates = uniq(rows,'Date').filter(d => d).sort();
+  const minD  = dates[0] || '';
+  const maxD  = dates[dates.length-1] || '';
+  const dsEl  = document.getElementById('f-date-start');
+  const deEl  = document.getElementById('f-date-end');
+  dsEl.min = minD; dsEl.max = maxD; dsEl.value = minD;
+  deEl.min = minD; deEl.max = maxD; deEl.value = maxD;
+
+  // Reset dropdown values
+  ['f-op','f-eq','f-lc'].forEach(id => document.getElementById(id).value = '');
 
   // Wire events (use onchange to avoid duplicates)
-  document.getElementById('f-month').onchange = applyFilters;
-  document.getElementById('f-op').onchange    = applyFilters;
-  document.getElementById('f-eq').onchange    = applyFilters;
-  document.getElementById('f-lc').onchange    = applyFilters;
+  document.getElementById('f-op').onchange = applyFilters;
+  document.getElementById('f-eq').onchange = applyFilters;
+  document.getElementById('f-lc').onchange = applyFilters;
+  dsEl.onchange = applyFilters;
+  deEl.onchange = applyFilters;
 }
 
 function setMetric(mode){
@@ -169,8 +191,6 @@ function renderKPI(){
     {k:'Unplanned Loss %',     v:total?(un.length/total*100).toFixed(1)+'%':'0%', c:'c-red'},
     {k:'Equip. Downtime (min)',v:eqDt.toLocaleString(),                       c:'c-amber'},
     {k:'Line Downtime (min)',  v:lnDt.toLocaleString(),                       c:'c-pink'},
-    {k:'Operations',           v:uniq(ROWS,'Operation').length,               c:'c-violet'},
-    {k:'Equipment',            v:uniq(ROWS,'Equipment').length,               c:'c-indigo'},
   ];
   document.getElementById('kpi-grid').innerHTML = kpis.map(k =>
     `<div class="kpi-card"><div class="kk">${k.k}</div><div class="vv ${k.c}">${k.v}</div></div>`
@@ -178,13 +198,8 @@ function renderKPI(){
 }
 
 function renderMonthly(){
-  const monthFilter = document.getElementById('f-month').value;
   const card = document.getElementById('row-donut-monthly');
   const isDaily = TREND_VIEW==='daily';
-
-  // Monthly trend across many months isn't meaningful once a single month is
-  // selected; daily view still works fine (it just narrows to that month's days).
-  if(!isDaily && monthFilter){ card.style.display='none'; return; }
   card.style.display='';
 
   const isDT = METRIC==='downtime';
@@ -326,13 +341,12 @@ function bootDashboard(rows){
     return eq !== 'full line' && eq !== 'hcm';
   });
   CURRENT_DATA = rows;
-  initFilters(rows);
-  ROWS = [...rows];
   METRIC = 'downtime';
   document.getElementById('btn-dt').classList.add('active');
   document.getElementById('btn-ev').classList.remove('active');
   document.getElementById('metric-hint').textContent = 'Equipment Downtime (minutes)';
-  renderAll();
+  initFilters(rows);
+  applyFilters(); // applies the default full date range, sets ROWS, and renders
   // scroll progress
   window.onscroll = () => {
     const pct = window.scrollY/(document.body.scrollHeight-window.innerHeight)*100;
@@ -406,9 +420,12 @@ function parseWorkbookBuffer(buffer){
 
     document.getElementById('upl-prog').textContent = '⚙️ Processing '+raw.length+' rows…';
     const processed = norm.map(r=>{
-      let month='';
-      if(r['Date']){ const d=r['Date'] instanceof Date?r['Date']:new Date(r['Date']); if(!isNaN(d)) month=d.toISOString().slice(0,7); }
-      return {...r,'Equipment Downtime':parseFloat(r['Equipment Downtime'])||0,'line downtime':parseFloat(r['line downtime'])||0,Month:month};
+      let month='', dateStr=r['Date'];
+      if(r['Date']){
+        const d = r['Date'] instanceof Date ? r['Date'] : new Date(r['Date']);
+        if(!isNaN(d)){ month = d.toISOString().slice(0,7); dateStr = d.toISOString().slice(0,10); }
+      }
+      return {...r,'Date':dateStr,'Equipment Downtime':parseFloat(r['Equipment Downtime'])||0,'line downtime':parseFloat(r['line downtime'])||0,Month:month};
     }).filter(r=>r['Loss Category']&&r['Operation']);
 
     if(!processed.length){ document.getElementById('upl-err').textContent='No valid rows found.'; document.getElementById('upl-prog').textContent=''; return; }
@@ -479,4 +496,3 @@ dz.addEventListener('dragover',  e=>{ e.preventDefault(); dz.classList.add('drag
 dz.addEventListener('dragleave', ()=> dz.classList.remove('drag'));
 dz.addEventListener('drop',      e=>{ e.preventDefault(); dz.classList.remove('drag'); if(e.dataTransfer.files[0]) processFile(e.dataTransfer.files[0]); });
 document.getElementById('file-input').addEventListener('change', e=>{ if(e.target.files[0]) processFile(e.target.files[0]); });
-
